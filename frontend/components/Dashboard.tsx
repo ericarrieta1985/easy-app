@@ -1,22 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { ReviewResults } from "@/components/ReviewResults";
 import { UploadPanel } from "@/components/UploadPanel";
 import { compareDocuments, downloadReportHtml, openPrintableReport } from "@/lib/api";
 import type { CompareResponse } from "@/lib/types";
 
-// Staged status copy so the button never just says "Analyzing..." with no
-// sense of progress or how long it could take. Cosmetic only (the backend
-// doesn't stream real progress), but it sets honest expectations.
-const PROGRESS_STAGES = [
-  { afterMs: 0, label: "Reading your application..." },
-  { afterMs: 6_000, label: "Reading the duty statement..." },
-  { afterMs: 14_000, label: "Generating your review with AI..." },
-  { afterMs: 35_000, label: "Still working — this can take up to 2 minutes..." },
-  { afterMs: 75_000, label: "Almost there, finishing up..." },
-];
+const INITIAL_PROGRESS_LABEL = "Connecting to the server...";
 
 export function Dashboard() {
   const [applicationPdf, setApplicationPdf] = useState<File | null>(null);
@@ -24,29 +15,9 @@ export function Dashboard() {
   const [result, setResult] = useState<CompareResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [progressLabel, setProgressLabel] = useState(PROGRESS_STAGES[0].label);
-  const progressTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [progressLabel, setProgressLabel] = useState(INITIAL_PROGRESS_LABEL);
 
   const canSubmit = applicationPdf && dutyStatementPdf && !isLoading;
-
-  useEffect(() => {
-    return () => {
-      progressTimers.current.forEach(clearTimeout);
-    };
-  }, []);
-
-  function startProgressStages() {
-    progressTimers.current.forEach(clearTimeout);
-    progressTimers.current = PROGRESS_STAGES.map((stage) =>
-      setTimeout(() => setProgressLabel(stage.label), stage.afterMs),
-    );
-  }
-
-  function stopProgressStages() {
-    progressTimers.current.forEach(clearTimeout);
-    progressTimers.current = [];
-    setProgressLabel(PROGRESS_STAGES[0].label);
-  }
 
   async function handleSubmit() {
     if (!applicationPdf || !dutyStatementPdf) {
@@ -55,17 +26,17 @@ export function Dashboard() {
 
     setIsLoading(true);
     setError(null);
-    startProgressStages();
+    setProgressLabel(INITIAL_PROGRESS_LABEL);
 
     try {
-      const response = await compareDocuments(applicationPdf, dutyStatementPdf);
+      const response = await compareDocuments(applicationPdf, dutyStatementPdf, setProgressLabel);
       setResult(response);
     } catch (submitError) {
       setResult(null);
       setError(submitError instanceof Error ? submitError.message : "Something went wrong.");
     } finally {
       setIsLoading(false);
-      stopProgressStages();
+      setProgressLabel(INITIAL_PROGRESS_LABEL);
     }
   }
 
