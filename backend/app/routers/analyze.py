@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -9,6 +10,8 @@ from app.services.claude_service import generate_application_review_tips
 from app.services.duty_statement_service import parse_duty_statement
 from app.services.pdf_extractor import summarize_candidate_experience
 from app.services.report_service import build_printable_report
+
+logger = logging.getLogger("easy_app")
 
 router = APIRouter()
 
@@ -90,9 +93,32 @@ def _run_pipeline(
     duty_bytes: bytes,
     duty_filename: str,
 ) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
-    """Run the blocking PDF parsing + AI review pipeline on a worker thread."""
-    candidate = summarize_candidate_experience(application_bytes)
-    duty_statement = parse_duty_statement(duty_bytes, filename=duty_filename)
+    """Run the blocking PDF parsing + AI review pipeline on a worker thread.
+
+    Any failure here is translated into a ValueError with a clear,
+    user-facing message. The route maps ValueError to a proper HTTP error
+    response (with CORS headers) instead of letting a raw library exception
+    (a corrupted-PDF parser error, an AI API error, etc.) escape uncaught,
+    which would otherwise surface to the browser as an opaque "Failed to
+    fetch" / network error rather than a real error message.
+    """
+    try:
+        candidate = summarize_candidate_experience(application_bytes)
+    except Exception as exc:
+        logger.exception("Failed to read the STD 678 application PDF")
+        raise ValueError(
+            "Could not read the STD 678 application PDF. Please make sure it is a valid, "
+            "non-corrupted PDF file."
+        ) from exc
+
+    try:
+        duty_statement = parse_duty_statement(duty_bytes, filename=duty_filename)
+    except Exception as exc:
+        logger.exception("Failed to read the duty statement PDF")
+        raise ValueError(
+            "Could not read the duty statement PDF. Please make sure it is a valid, "
+            "non-corrupted PDF file."
+        ) from exc
 
     if not candidate["experience_narrative"].strip():
         raise HTTPException(
@@ -106,10 +132,20 @@ def _run_pipeline(
             detail="Could not extract duty statement content from the uploaded PDF.",
         )
 
-    review = generate_application_review_tips(
-        candidate_experience=candidate["experience_narrative"],
-        duty_statement_text=duty_statement["requirements_narrative"],
-    )
+    try:
+        review = generate_application_review_tips(
+            candidate_experience=candidate["experience_narrative"],
+            duty_statement_text=duty_statement["requirements_narrative"],
+        )
+    except ValueError:
+        raise
+    except Exception as exc:
+        logger.exception("Failed to generate the AI review")
+        raise ValueError(
+            "The AI review service failed or is temporarily unavailable. Please try again "
+            "in a moment."
+        ) from exc
+
     return candidate, duty_statement, review
 
 
