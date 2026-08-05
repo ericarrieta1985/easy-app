@@ -13,10 +13,13 @@ def generate_application_review_tips(
     duty_statement_text: str,
 ) -> dict[str, object]:
     """Compare an STD 678 application against a duty statement and return review tips."""
+    # max_retries=0 so a slow/failed call surfaces our own clear error message
+    # quickly instead of the SDK silently retrying and doubling the wait time
+    # (which could otherwise blow past the route's overall pipeline timeout).
     client = anthropic.Anthropic(
         api_key=settings.anthropic_api_key,
-        timeout=60.0,
-        max_retries=1,
+        timeout=90.0,
+        max_retries=0,
     )
     prompt = (
         "You are a California civil service application coach.\n"
