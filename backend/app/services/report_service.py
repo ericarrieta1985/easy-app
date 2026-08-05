@@ -17,10 +17,15 @@ def build_printable_report(
     )
     job_control = escape(str(duty_statement.get("job_control_id") or "N/A"))
     position_number = escape(str(duty_statement.get("position_number") or "N/A"))
+    licenses_and_certifications = str(candidate.get("licenses_and_certifications") or "").strip()
 
     sections = [
         _section("Overall Assessment", escape(str(review.get("overall_assessment", "")))),
         _section("Coverage Summary", escape(str(review.get("coverage_summary", "")))),
+        _section(
+            "Licenses & Certifications Found",
+            escape(licenses_and_certifications).replace("\n", "<br />"),
+        ),
         _skill_gaps_section(review.get("skill_gaps", [])),
         _experience_tips_section(review.get("experience_tips", [])),
         _bullet_section("Professionalization Tips", review.get("professionalization_tips", [])),

@@ -38,6 +38,16 @@ EXAM_TITLE_RE = re.compile(
 
 JOB_CONTROL_RE = re.compile(r"JC-(\d{6})", re.IGNORECASE)
 
+# The STD 678 "Licenses" table header is stable across form revisions, unlike
+# the instructional paragraph above it (which varies in wording/punctuation).
+# Anchoring on this header avoids depending on exact dash characters etc.
+LICENSES_SECTION_RE = re.compile(
+    r"LICENSE\s*/\s*CERTIFICATION\s+NUMBER\s+ISSUE\s+DATE\s+EXPIRATION\s+DATE\r?\n"
+    r"(?:TO SATISFY REQUIREMENTS FOR THIS EXAMINATION\r?\n)?"
+    r"(?P<body>.+?)(?=\r?\nEMPLOYMENT HISTORY|\Z)",
+    re.DOTALL | re.IGNORECASE,
+)
+
 
 def extract_std678_text(pdf_bytes: bytes) -> str:
     """Extract all text from a California STD 678 PDF."""
@@ -81,6 +91,7 @@ def summarize_candidate_experience(pdf_bytes: bytes) -> dict[str, Any]:
     text = extract_std678_text(pdf_bytes)
     employment = extract_employment_history(pdf_bytes)
     applicant = _parse_applicant_from_text(text)
+    licenses_and_certifications = extract_licenses_and_certifications(text)
 
     return {
         "applicant_name": _join_name(fields) or applicant["name"],
@@ -89,9 +100,36 @@ def summarize_candidate_experience(pdf_bytes: bytes) -> dict[str, Any]:
         "exam_titles": fields.get("txtExamTitle", "") or applicant["exam_titles"],
         "job_control_id": applicant["job_control_id"],
         "employment_records": employment,
+        "licenses_and_certifications": licenses_and_certifications,
         "total_fte_months": round(sum(record["fte_months"] for record in employment), 2),
-        "experience_narrative": _build_experience_narrative(employment, fields, text),
+        "experience_narrative": _build_experience_narrative(
+            employment, fields, text, licenses_and_certifications
+        ),
     }
+
+
+def extract_licenses_and_certifications(text: str) -> str:
+    """Extract the applicant's self-reported licenses/certificates from the
+    STD 678 "Licenses" table (e.g. "Certified Scrum Master", "NMLS", etc.).
+
+    The PDF-to-text conversion of this table is column-order-dependent and
+    doesn't cleanly reconstruct rows, so rather than trying to precisely pair
+    each license with its number/dates, this keeps every line that contains
+    at least one letter (dropping license-number-only lines) and lets the
+    downstream AI review read the remaining, mostly-readable text.
+    """
+    match = LICENSES_SECTION_RE.search(text)
+    if not match:
+        return ""
+
+    lines = []
+    for line in match.group("body").splitlines():
+        cleaned = line.strip()
+        if not cleaned or not re.search(r"[A-Za-z]", cleaned):
+            continue
+        lines.append(cleaned)
+
+    return "\n".join(lines)
 
 
 def extract_duty_statement_summary(pdf_bytes: bytes) -> dict[str, str]:
@@ -356,11 +394,18 @@ def _build_experience_narrative(
     employment: list[dict[str, Any]],
     fields: dict[str, str],
     fallback_text: str = "",
+    licenses_and_certifications: str = "",
 ) -> str:
     chunks: list[str] = []
 
     if fields.get("txtExamTitle"):
         chunks.append(f"Exam/Job titles: {fields['txtExamTitle']}")
+
+    if licenses_and_certifications:
+        chunks.append(
+            "Licenses and certifications held by the candidate (from the STD 678 "
+            f"Licenses section):\n{licenses_and_certifications}"
+        )
 
     for record in employment:
         chunks.append(

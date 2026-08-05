@@ -29,6 +29,7 @@ export interface CompareResponse {
     calcareer_id: string;
     exam_titles: string;
     employment_records: EmploymentRecord[];
+    licenses_and_certifications: string;
     total_fte_months: number;
   };
   duty_statement: {

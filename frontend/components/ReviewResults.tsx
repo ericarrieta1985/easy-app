@@ -60,6 +60,16 @@ export function ReviewResults({ result, onPrint, onDownload }: ReviewResultsProp
         <InfoBlock title="Coverage Summary" body={review.coverage_summary} />
       </div>
 
+      {candidate.licenses_and_certifications ? (
+        <div className="mt-6">
+          <InfoBlock
+            title="Licenses & Certifications Found"
+            body={candidate.licenses_and_certifications}
+            preserveLineBreaks
+          />
+        </div>
+      ) : null}
+
       <div className="mt-8">
         <h3 className="text-lg font-semibold text-slate-900">Skills Not Clearly Covered</h3>
         <div className="mt-4 grid gap-4">
@@ -132,11 +142,23 @@ function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
-function InfoBlock({ title, body }: { title: string; body: string }) {
+function InfoBlock({
+  title,
+  body,
+  preserveLineBreaks,
+}: {
+  title: string;
+  body: string;
+  preserveLineBreaks?: boolean;
+}) {
   return (
     <div className="rounded-xl border border-slate-200 p-4">
       <h3 className="font-semibold text-slate-900">{title}</h3>
-      <p className="mt-2 text-sm leading-6 text-slate-700">{body}</p>
+      <p
+        className={`mt-2 text-sm leading-6 text-slate-700 ${preserveLineBreaks ? "whitespace-pre-line" : ""}`}
+      >
+        {body}
+      </p>
     </div>
   );
 }

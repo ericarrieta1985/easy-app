@@ -61,6 +61,7 @@ async def compare_application_to_duty_statement(
             "calcareer_id": candidate["calcareer_id"],
             "exam_titles": candidate["exam_titles"],
             "employment_records": candidate["employment_records"],
+            "licenses_and_certifications": candidate["licenses_and_certifications"],
             "total_fte_months": candidate["total_fte_months"],
         },
         "duty_statement": {

@@ -24,6 +24,11 @@ def generate_application_review_tips(
     prompt = (
         "You are a California civil service application coach.\n"
         "Compare the candidate's STD 678 application content against the duty statement.\n"
+        "The candidate application may list licenses/certifications (e.g. PMP, Scrum Master, "
+        "notary, driver's license) in addition to employment history. Treat these as real "
+        "evidence of qualifications: if a certification is directly relevant to a duty or skill "
+        "in the duty statement, count it toward coverage and mention it by name in the "
+        "coverage summary or an experience tip instead of listing that duty as a gap.\n"
         "Do NOT rewrite the application. Provide review tips only.\n"
         "Do NOT invent experience the candidate does not have.\n"
         "Respond with valid JSON only. Do not use markdown fences.\n"
