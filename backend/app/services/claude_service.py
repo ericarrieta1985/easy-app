@@ -13,7 +13,11 @@ def generate_application_review_tips(
     duty_statement_text: str,
 ) -> dict[str, object]:
     """Compare an STD 678 application against a duty statement and return review tips."""
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+    client = anthropic.Anthropic(
+        api_key=settings.anthropic_api_key,
+        timeout=60.0,
+        max_retries=1,
+    )
     prompt = (
         "You are a California civil service application coach.\n"
         "Compare the candidate's STD 678 application content against the duty statement.\n"

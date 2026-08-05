@@ -36,3 +36,6 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+# Local Netlify folder
+.netlify

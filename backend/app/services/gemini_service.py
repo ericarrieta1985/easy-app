@@ -3,13 +3,17 @@ from __future__ import annotations
 import json
 
 from google import genai
+from google.genai import types
 
 from app.config import settings
 
 
 def parse_job_requirements(raw_text: str) -> dict[str, str]:
     """Use Gemini to structure messy CalCareers qualification text."""
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(timeout=45_000),
+    )
     prompt = (
         "Extract California civil service job requirements from the text below. "
         "Return JSON only with exactly these keys:\n"

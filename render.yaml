@@ -19,4 +19,4 @@ services:
       - key: ANTHROPIC_MODEL
         value: claude-sonnet-4-5-20250929
       - key: BACKEND_CORS_ORIGINS
-        value: http://localhost:3000
+        value: http://localhost:3000,https://easy-app-334.netlify.app

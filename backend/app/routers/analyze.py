@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -10,6 +12,11 @@ from app.services.report_service import build_printable_report
 
 router = APIRouter()
 
+# Overall budget for the blocking PDF-parsing + AI-review pipeline. If this is
+# exceeded we fail fast with a clear error instead of hanging the request (and
+# the browser) indefinitely.
+_PIPELINE_TIMEOUT_SECONDS = 110
+
 
 @router.post("/compare", response_model=None)
 async def compare_application_to_duty_statement(
@@ -19,30 +26,28 @@ async def compare_application_to_duty_statement(
 ) -> JSONResponse | HTMLResponse:
     application_bytes = await _read_pdf(std678_pdf, "STD 678 application")
     duty_bytes = await _read_pdf(duty_statement_pdf, "duty statement")
-
-    candidate = summarize_candidate_experience(application_bytes)
-    duty_statement = parse_duty_statement(
-        duty_bytes,
-        filename=duty_statement_pdf.filename or "duty-statement.pdf",
-    )
-
-    if not candidate["experience_narrative"].strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Could not extract employment history from the STD 678 application.",
-        )
-
-    if not duty_statement["requirements_narrative"].strip():
-        raise HTTPException(
-            status_code=400,
-            detail="Could not extract duty statement content from the uploaded PDF.",
-        )
+    duty_filename = duty_statement_pdf.filename or "duty-statement.pdf"
 
     try:
-        review = generate_application_review_tips(
-            candidate_experience=candidate["experience_narrative"],
-            duty_statement_text=duty_statement["requirements_narrative"],
+        candidate, duty_statement, review = await asyncio.wait_for(
+            asyncio.to_thread(
+                _run_pipeline,
+                application_bytes,
+                duty_bytes,
+                duty_filename,
+            ),
+            timeout=_PIPELINE_TIMEOUT_SECONDS,
         )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail=(
+                "The review is taking longer than expected (over "
+                f"{_PIPELINE_TIMEOUT_SECONDS} seconds) and was cancelled. This can happen on "
+                "the first request after the API has been idle, or with large scanned PDFs. "
+                "Please try again."
+            ),
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -78,6 +83,34 @@ async def compare_application_to_duty_statement(
         )
 
     return JSONResponse(content=payload)
+
+
+def _run_pipeline(
+    application_bytes: bytes,
+    duty_bytes: bytes,
+    duty_filename: str,
+) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    """Run the blocking PDF parsing + AI review pipeline on a worker thread."""
+    candidate = summarize_candidate_experience(application_bytes)
+    duty_statement = parse_duty_statement(duty_bytes, filename=duty_filename)
+
+    if not candidate["experience_narrative"].strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Could not extract employment history from the STD 678 application.",
+        )
+
+    if not duty_statement["requirements_narrative"].strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Could not extract duty statement content from the uploaded PDF.",
+        )
+
+    review = generate_application_review_tips(
+        candidate_experience=candidate["experience_narrative"],
+        duty_statement_text=duty_statement["requirements_narrative"],
+    )
+    return candidate, duty_statement, review
 
 
 async def _read_pdf(upload: UploadFile, label: str) -> bytes:

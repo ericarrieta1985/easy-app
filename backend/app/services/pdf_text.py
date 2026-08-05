@@ -9,6 +9,15 @@ from google.genai import types
 
 from app.config import settings
 
+_GEMINI_TIMEOUT_MS = 45_000
+
+
+def _gemini_client() -> genai.Client:
+    return genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(timeout=_GEMINI_TIMEOUT_MS),
+    )
+
 
 def extract_pdf_text(pdf_bytes: bytes) -> str:
     """Extract text from a PDF, using Gemini OCR for scanned documents."""
@@ -24,7 +33,7 @@ def extract_bulletin_with_ocr(pdf_bytes: bytes) -> dict[str, object]:
     if len(text.strip()) >= 100 and "MINIMUM QUALIFICATIONS" in text.upper():
         return {"raw_text": text, "ocr_used": False}
 
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = _gemini_client()
     prompt = (
         "This is a California civil service exam bulletin/specification PDF. "
         "Return JSON only with exactly these keys:\n"
@@ -66,7 +75,7 @@ def _extract_text_with_pdfplumber(pdf_bytes: bytes) -> str:
 
 
 def _extract_text_with_gemini(pdf_bytes: bytes) -> str:
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = _gemini_client()
     response = client.models.generate_content(
         model=settings.gemini_model,
         contents=[
