@@ -141,9 +141,11 @@ def _run_pipeline(
         raise
     except Exception as exc:
         logger.exception("Failed to generate the AI review")
+        # TEMPORARY: surface the exception type/message to help diagnose the
+        # live failure. Remove once root-caused.
         raise ValueError(
             "The AI review service failed or is temporarily unavailable. Please try again "
-            "in a moment."
+            f"in a moment. [debug: {type(exc).__name__}: {exc}]"
         ) from exc
 
     return candidate, duty_statement, review
