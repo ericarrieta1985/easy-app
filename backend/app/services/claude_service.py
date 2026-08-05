@@ -6,6 +6,7 @@ import re
 import anthropic
 
 from app.config import settings
+from app.knowledge.calhr_hiring_guide import CALHR_HIRING_METHODOLOGY
 
 
 def generate_application_review_tips(
@@ -16,14 +17,32 @@ def generate_application_review_tips(
     # max_retries=0 so a slow/failed call surfaces our own clear error message
     # quickly instead of the SDK silently retrying and doubling the wait time
     # (which could otherwise blow past the route's overall pipeline timeout).
+    #
+    # timeout=90.0 here bounds the gap between streamed chunks (see stream()
+    # call below), not the total response time. A non-streaming request has to
+    # wait for the entire ~6000-token response in one read, so as the prompt
+    # (and therefore generation time) grows, it eventually exceeds any fixed
+    # timeout even though the model is actively responding the whole time.
+    # Streaming avoids that: as long as tokens keep arriving within 90s of
+    # each other, the call proceeds no matter how long it takes overall. The
+    # route's own asyncio.wait_for pipeline timeout is still the real backstop
+    # against a truly stuck request.
     client = anthropic.Anthropic(
         api_key=settings.anthropic_api_key,
         timeout=90.0,
         max_retries=0,
     )
+
+    system_prompt = (
+        "You are a California civil service application coach who reviews STD 678 "
+        "applications against duty statements using the real methodology California "
+        "departments use to screen applicants, summarized below.\n\n"
+        f"{CALHR_HIRING_METHODOLOGY}"
+    )
+
     prompt = (
-        "You are a California civil service application coach.\n"
-        "Compare the candidate's STD 678 application content against the duty statement.\n"
+        "Compare the candidate's STD 678 application content against the duty statement, "
+        "applying the state hiring methodology above.\n"
         "The candidate application may list licenses/certifications (e.g. PMP, Scrum Master, "
         "notary, driver's license) in addition to employment history. Treat these as real "
         "evidence of qualifications: if a certification is directly relevant to a duty or skill "
@@ -31,37 +50,35 @@ def generate_application_review_tips(
         "coverage summary or an experience tip instead of listing that duty as a gap.\n"
         "Do NOT rewrite the application. Provide review tips only.\n"
         "Do NOT invent experience the candidate does not have.\n"
+        "Be concise. Every field below should be at most 2-3 sentences. List at most the 5 "
+        "most important skill gaps and the 5 most important experience tips -- prioritize "
+        "quality and relevance over completeness.\n"
         "Respond with valid JSON only. Do not use markdown fences.\n"
         "Use exactly these keys:\n"
-        '- "overall_assessment": short summary of alignment\n'
-        '- "coverage_summary": how well the application covers the duty statement\n'
-        '- "skill_gaps": array of objects with keys '
-        '"skill", "duty_statement_reference", "why_missing", "tip"\n'
-        '- "experience_tips": array of objects with keys '
-        '"job_title", "current_snippet", "suggested_approach", "example_language"\n'
-        '- "professionalization_tips": array of strings with tone/clarity/structure advice\n'
-        '- "important_reminders": array of strings reminding the user to verify accuracy '
-        "and not copy suggestions blindly\n\n"
+        '- "overall_assessment": short summary of alignment (2-3 sentences)\n'
+        '- "coverage_summary": how well the application covers the duty statement (2-3 sentences)\n'
+        '- "skill_gaps": array of at most 5 objects with keys '
+        '"skill", "duty_statement_reference", "why_missing", "tip" (each value 1-2 sentences)\n'
+        '- "experience_tips": array of at most 5 objects with keys '
+        '"job_title", "current_snippet", "suggested_approach", "example_language" '
+        "(each value 1-2 sentences)\n"
+        '- "professionalization_tips": array of at most 4 short strings with tone/clarity/'
+        "structure advice\n"
+        '- "important_reminders": array of at most 3 short strings reminding the user to '
+        "verify accuracy and not copy suggestions blindly\n\n"
         f"CANDIDATE APPLICATION:\n{candidate_experience}\n\n"
         f"DUTY STATEMENT:\n{duty_statement_text}"
     )
 
-    message = client.messages.create(
+    with client.messages.stream(
         model=settings.anthropic_model,
         max_tokens=6000,
+        system=system_prompt,
         messages=[{"role": "user", "content": prompt}],
-    )
+    ) as stream:
+        text = "".join(stream.text_stream).strip() or "{}"
 
-    text = _extract_text(message)
     return _parse_json_response(text)
-
-
-def _extract_text(message: anthropic.types.Message) -> str:
-    chunks: list[str] = []
-    for block in message.content:
-        if block.type == "text":
-            chunks.append(block.text)
-    return "\n".join(chunks).strip() or "{}"
 
 
 def _parse_json_response(text: str) -> dict[str, object]:
