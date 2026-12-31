@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.services.claude_service import generate_application_review_tips
 from app.services.duty_statement_service import parse_duty_statement
 from app.services.pdf_extractor import summarize_candidate_experience
+from app.services.rate_limiter import limiter, visitor_id
 from app.services.report_service import build_printable_report
+from app.services.upload_checks import read_pdf
 
 logger = logging.getLogger("easy_app")
 
@@ -23,13 +26,19 @@ _PIPELINE_TIMEOUT_SECONDS = 110
 
 @router.post("/compare", response_model=None)
 async def compare_application_to_duty_statement(
+    request: Request,
     std678_pdf: UploadFile = File(..., description="California STD 678 job application PDF"),
     duty_statement_pdf: UploadFile = File(..., description="Duty statement PDF"),
     format: str = Query(default="json", pattern="^(json|html)$"),
 ) -> JSONResponse | HTMLResponse:
-    application_bytes = await _read_pdf(std678_pdf, "STD 678 application")
-    duty_bytes = await _read_pdf(duty_statement_pdf, "duty statement")
+    visitor = visitor_id(request)
+    limiter.check(visitor)
+    application_bytes = await read_pdf(std678_pdf, "STD 678 application")
+    duty_bytes = await read_pdf(duty_statement_pdf, "duty statement")
     duty_filename = duty_statement_pdf.filename or "duty-statement.pdf"
+    # Counted only once both files pass, and before anything can call an AI.
+    limiter.acquire(visitor)
+    deadline = time.monotonic() + _PIPELINE_TIMEOUT_SECONDS
 
     try:
         candidate, duty_statement, review = await asyncio.wait_for(
@@ -38,6 +47,7 @@ async def compare_application_to_duty_statement(
                 application_bytes,
                 duty_bytes,
                 duty_filename,
+                deadline,
             ),
             timeout=_PIPELINE_TIMEOUT_SECONDS,
         )
@@ -93,6 +103,7 @@ def _run_pipeline(
     application_bytes: bytes,
     duty_bytes: bytes,
     duty_filename: str,
+    deadline: float,
 ) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
     """Run the blocking PDF parsing + AI review pipeline on a worker thread.
 
@@ -137,6 +148,7 @@ def _run_pipeline(
         review = generate_application_review_tips(
             candidate_experience=candidate["experience_narrative"],
             duty_statement_text=duty_statement["requirements_narrative"],
+            deadline=deadline,
         )
     except ValueError:
         raise
@@ -148,13 +160,3 @@ def _run_pipeline(
         ) from exc
 
     return candidate, duty_statement, review
-
-
-async def _read_pdf(upload: UploadFile, label: str) -> bytes:
-    if upload.content_type not in {"application/pdf", "application/octet-stream"}:
-        raise HTTPException(status_code=400, detail=f"{label} must be a PDF file")
-
-    pdf_bytes = await upload.read()
-    if not pdf_bytes:
-        raise HTTPException(status_code=400, detail=f"{label} PDF is empty")
-    return pdf_bytes

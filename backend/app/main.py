@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.body_limit import BodyLimitMiddleware
 from app.config import settings
 from app.routers import analyze
 
@@ -11,6 +12,8 @@ logger = logging.getLogger("easy_app")
 
 app = FastAPI(title="Easy App API", version="0.2.0")
 
+# Added before CORS so that CORS wraps it and rejections keep CORS headers.
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
