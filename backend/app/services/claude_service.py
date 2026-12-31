@@ -60,7 +60,7 @@ def generate_application_review_tips(
     #
     # timeout=90.0 here bounds the gap between streamed chunks (see stream()
     # call below), not the total response time. A non-streaming request has to
-    # wait for the entire ~6000-token response in one read, so as the prompt
+    # wait for the entire whole response in one read, so as the prompt
     # (and therefore generation time) grows, it eventually exceeds any fixed
     # timeout even though the model is actively responding the whole time.
     # Streaming avoids that: as long as tokens keep arriving within 90s of
@@ -137,7 +137,10 @@ def _request_review(client, system_prompt: str, prompt: str, deadline: float) ->
     chunks: list[str] = []
     with client.messages.stream(
         model=settings.anthropic_model,
-        max_tokens=6000,
+        # Thinking is always on for this model and counts toward max_tokens.
+        # Low effort keeps it short enough to finish within the time limit.
+        max_tokens=16000,
+        extra_body={"output_config": {"effort": "low"}},
         system=system_prompt,
         messages=[{"role": "user", "content": prompt}],
     ) as stream:

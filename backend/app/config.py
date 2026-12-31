@@ -5,7 +5,7 @@ class Settings(BaseSettings):
     gemini_api_key: str
     anthropic_api_key: str
     gemini_model: str = "gemini-flash-latest"
-    anthropic_model: str = "claude-sonnet-4-5-20250929"
+    anthropic_model: str = "claude-sonnet-5-6"
     backend_cors_origins: str = "http://localhost:3000"
 
     # Review limits over a rolling 24 hours.
